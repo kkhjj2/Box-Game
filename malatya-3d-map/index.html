@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Malatya 3D City Map</title>
+<meta name="description" content="Interactive 3D map of Malatya city centre: every building in 3D, satellite imagery, neighbourhood boundaries, search and measuring tools.">
+<meta name="theme-color" content="#f08a24">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map" aria-label="Map"></div>
+
+<header class="topbar">
+  <a class="brand" href="#" id="brand" aria-label="Malatya 3D">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="18" r="11" fill="#f08a24"/><path d="M16 7c0 5-2 9-2 11" stroke="#7a3b10" stroke-width="1.6" fill="none" stroke-linecap="round"/><path d="M16 7c3-4 8-4 10-2-3 3-7 3-10 2z" fill="#5e8c3a"/><circle cx="12" cy="15" r="2.4" fill="#ffd29c" opacity=".8"/></svg>
+    <span class="brand-text"><strong>Malatya 3D</strong><small data-i18n="subtitle">City centre map</small></span>
+  </a>
+  <form class="search" id="search" role="search" autocomplete="off">
+    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="q" type="search" enterkeyhint="search" spellcheck="false" data-i18n-ph="searchPh" placeholder="Search neighbourhood, street, place…" aria-label="Search" aria-controls="results" aria-expanded="false" role="combobox" aria-autocomplete="list">
+    <button type="button" id="qclear" class="qclear" hidden data-i18n-title="clear" title="Clear"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <ul id="results" class="results" role="listbox" hidden></ul>
+  </form>
+  <button id="lang" class="lang" type="button" title="Türkçe / English">TR</button>
+</header>
+
+<aside id="info" class="panel info" hidden aria-live="polite">
+  <button class="x" id="info-close" type="button" data-i18n-title="close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  <div id="info-body"></div>
+</aside>
+
+<nav class="tools" aria-label="Map tools">
+  <div class="group">
+    <button id="t-zin" type="button" data-i18n-title="zoomIn" title="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button id="t-zout" type="button" data-i18n-title="zoomOut" title="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <button id="t-north" type="button" data-i18n-title="compass" title="Reset north"><svg id="needle" viewBox="0 0 24 24"><path class="n" d="M12 3 15.5 12h-7z"/><path class="s" d="M12 21 8.5 12h7z"/></svg></button>
+  </div>
+  <div class="group">
+    <button id="t-3d" type="button" class="txt on" data-i18n-title="toggle3d" title="2D / 3D">3D</button>
+    <button id="t-home" type="button" data-i18n-title="home" title="Back to city centre"><svg viewBox="0 0 24 24"><path d="M4 11 12 4l8 7M6 9.5V20h12V9.5"/></svg></button>
+    <button id="t-loc" type="button" data-i18n-title="locate" title="My location"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/></svg></button>
+  </div>
+  <div class="group">
+    <button id="t-measure" type="button" data-i18n-title="measure" title="Measure"><svg viewBox="0 0 24 24"><path d="M3 17 17 3l4 4L7 21z"/><path d="m7 13 2 2M10 10l2 2M13 7l2 2"/></svg></button>
+    <button id="t-layers" type="button" data-i18n-title="layers" title="Layers" aria-expanded="false" aria-controls="layers"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg></button>
+    <button id="t-full" type="button" data-i18n-title="fullscreen" title="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </div>
+</nav>
+
+<section id="layers" class="panel layers" hidden aria-labelledby="layers-h">
+  <div class="phead"><h2 id="layers-h" data-i18n="layers">Layers</h2>
+    <button class="x" id="layers-close" type="button" data-i18n-title="close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <h3 data-i18n="basemap">Base map</h3>
+  <div class="basecards">
+    <button type="button" class="basecard" data-base="map"><span class="thumb thumb-map"></span><span data-i18n="map">Map</span></button>
+    <button type="button" class="basecard" data-base="satellite"><span class="thumb thumb-sat"></span><span data-i18n="satellite">Satellite</span></button>
+  </div>
+  <label class="row" id="row-labels"><input type="checkbox" id="o-labels" checked><span data-i18n="labels">Roads and labels on satellite</span></label>
+  <h3 data-i18n="show">Show</h3>
+  <label class="row"><input type="checkbox" id="o-buildings" checked><span data-i18n="buildings">Buildings</span></label>
+  <label class="row"><input type="checkbox" id="o-mahalle"><span data-i18n="mahalle">Neighbourhood boundaries</span></label>
+  <label class="row"><input type="checkbox" id="o-terrain"><span data-i18n="terrain">Terrain (elevation)</span></label>
+  <h3 data-i18n="colorBy">Building colour</h3>
+  <div class="seg" role="radiogroup" id="o-color">
+    <button type="button" role="radio" data-color="plain" data-i18n="plain">Plain</button>
+    <button type="button" role="radio" data-color="height" data-i18n="byHeight">Height</button>
+    <button type="button" role="radio" data-color="source" data-i18n="bySource">Data source</button>
+  </div>
+  <p class="fine" data-i18n="dataNote">Buildings: Overture Maps (OpenStreetMap + Microsoft). Most heights are estimated.</p>
+</section>
+
+<button id="basetoggle" class="basetoggle" type="button" aria-label="Switch base map">
+  <span class="thumb"></span><span class="bt-label"></span>
+</button>
+
+<div id="legend" class="legend" hidden></div>
+
+<section id="measure" class="panel measure" hidden>
+  <div class="phead"><h2 data-i18n="measure">Measure</h2>
+    <button class="x" id="measure-close" type="button" data-i18n-title="close" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="seg" id="m-mode">
+    <button type="button" data-mode="distance" data-i18n="measureDist">Distance</button>
+    <button type="button" data-mode="area" data-i18n="measureArea">Area</button>
+  </div>
+  <output id="m-out" class="mout">0 m</output>
+  <p class="fine" data-i18n="measureHint">Click the map to add points. Double-click to finish.</p>
+  <button type="button" id="m-clear" class="btn" data-i18n="clear">Clear</button>
+</section>
+
+<footer class="status">
+  <span id="coords">—</span>
+  <span id="count" class="count"></span>
+</footer>
+
+<div id="toast" class="toast" role="status" hidden></div>
+
+<div id="loader" class="loader">
+  <div class="lcard">
+    <strong data-i18n="loading">Loading buildings</strong>
+    <div class="bar"><i id="lbar"></i></div>
+    <small id="ltext">0%</small>
+  </div>
+</div>
+
+<script src="vendor/maplibre-gl.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
