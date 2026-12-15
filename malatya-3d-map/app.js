@@ -57,6 +57,7 @@
       legendHeight: 'Building height', legendSource: 'Footprint source', outside: 'Your location is outside Malatya city centre.',
       locErr: 'Your location is not available.', storey: '{n}-storey building', approx: 'about', malatya: 'Malatya',
       switchTo: 'Satellite', switchToMap: 'Map', themeDark: 'Dark mode', themeLight: 'Light mode',
+      textures: 'Building textures (windows and roofs)', texturesOff: 'Textures show in 3D with plain colours and terrain off',
     },
     tr: {
       subtitle: 'Şehir merkezi haritası', searchPh: 'Mahalle, cadde, sokak, yer ara…', searchPhShort: 'Malatya\'da ara', clear: 'Temizle', close: 'Kapat',
@@ -78,6 +79,7 @@
       legendHeight: 'Bina yüksekliği', legendSource: 'Taban izi kaynağı', outside: 'Konumunuz Malatya şehir merkezinin dışında.',
       locErr: 'Konumunuza ulaşılamadı.', storey: '{n} katlı bina', approx: 'yaklaşık', malatya: 'Malatya',
       switchTo: 'Uydu', switchToMap: 'Harita', themeDark: 'Karanlık mod', themeLight: 'Aydınlık mod',
+      textures: 'Bina dokuları (pencere ve çatı)', texturesOff: 'Dokular 3B modda, düz renkte ve arazi kapalıyken görünür',
     },
   };
   const CLASSES = {
@@ -193,6 +195,7 @@
     buildings: true,
     mahalle: store.get('mahalle', false),
     terrain: store.get('terrain', false),
+    textures: store.get('textures', true),
     color: store.get('color', 'plain'),
     is3d: true,
     vector: true,
@@ -205,7 +208,7 @@
     search: [],
     mahalleHl: null,
   };
-  let map;
+  let map, tex = null;
 
   // ------------------------------------------------------------------ language
   function applyLang() {
@@ -263,7 +266,7 @@
     return style;
   }
 
-  const OWN = new Set(['satellite', 'hillshade', 'buildings-3d', 'mahalle-line', 'mahalle-hl', 'mahalle-label', 'measure-fill', 'measure-line', 'measure-pts']);
+  const OWN = new Set(['satellite', 'hillshade', 'buildings-3d', 'buildings-pick', 'buildings-tex', 'mahalle-line', 'mahalle-hl', 'mahalle-label', 'measure-fill', 'measure-line', 'measure-pts']);
 
   function captureBaseLayers() {
     state.baseLayers = map.getStyle().layers.filter(l => !OWN.has(l.id)).map(l => {
@@ -313,7 +316,22 @@
     setPaint('buildings-3d', 'fill-extrusion-color', buildingColor());
     setPaint('buildings-3d', 'fill-extrusion-opacity', state.base === 'satellite' ? 0.86 : 0.94);
     setVis('buildings-3d', state.buildings);
+    setVis('buildings-pick', state.buildings);
     renderLegend();
+    applyTextured();
+  }
+
+  // Textured buildings replace the plain blocks near the camera in 3D with plain colours.
+  function applyTextured() {
+    const can = state.buildings && state.is3d && !state.terrain && state.color === 'plain';
+    const row = $('#row-textures');
+    row.classList.toggle('disabled', !can || !tex || !tex.supported);
+    row.title = can ? '' : t('texturesOff');
+    if (tex) tex.setActive(can && state.textures);
+  }
+  function hideCells(ids) {
+    if (!map.getLayer('buildings-3d')) return;
+    map.setFilter('buildings-3d', ids.length ? ['!', ['in', ['get', 'g'], ['literal', ids]]] : null);
   }
 
   function rampCss() {
@@ -402,6 +420,10 @@
         'fill-extrusion-vertical-gradient': true,
       },
     }, before);
+    // invisible copy used for clicks and hover, so textured buildings stay clickable
+    map.addLayer({ id: 'buildings-pick', type: 'fill-extrusion', source: 'buildings', minzoom: 10,
+      paint: { 'fill-extrusion-height': HEIGHT, 'fill-extrusion-opacity': 0 } }, before);
+    if (tex) map.addLayer(tex.layer, before);
 
     map.addSource('mahalle', { type: 'geojson', data: 'data/mahalle.json' });
     map.addSource('mahalle-pts', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -436,6 +458,7 @@
       map.setTerrain(state.terrain ? { source: 'dem', exaggeration: 1.3 } : null);
     } catch (e) { console.warn(e); }
     setVis('hillshade', state.terrain && state.base !== 'satellite');
+    applyTextured();
   }
 
   // ------------------------------------------------------------------ buildings data
@@ -484,10 +507,12 @@
     if (state.hover !== null) map.setFeatureState({ source: 'buildings', id: state.hover }, { hover: false });
     state.hover = id;
     if (id !== null) map.setFeatureState({ source: 'buildings', id }, { hover: true });
+    if (tex) tex.setHighlight(state.selected, state.hover);
   }
   function select(f) {
     if (state.selected !== null) map.setFeatureState({ source: 'buildings', id: state.selected }, { selected: false });
     state.selected = f ? f.id : null;
+    if (tex) tex.setHighlight(state.selected, state.hover);
     state.selectedFeature = f ? { id: f.id, properties: { ...f.properties }, geometry: f.geometry } : null;
     if (f) {
       map.setFeatureState({ source: 'buildings', id: f.id }, { selected: true });
@@ -543,7 +568,7 @@
 
   function selectAt(lngLat, wantId) {
     const pt = map.project(lngLat);
-    const fs = map.queryRenderedFeatures([[pt.x - 3, pt.y - 3], [pt.x + 3, pt.y + 3]], { layers: ['buildings-3d'] });
+    const fs = map.queryRenderedFeatures([[pt.x - 3, pt.y - 3], [pt.x + 3, pt.y + 3]], { layers: ['buildings-pick'] });
     const f = (wantId != null && fs.find(x => x.id === wantId)) || fs[0];
     if (f) select(f);
     return !!f;
@@ -750,10 +775,16 @@
     b.textContent = on ? '3D' : '2D';
     b.classList.toggle('on', on);
     // 2D shows flat footprints, like a plan; 3D extrudes them to their heights
-    const flatten = () => { if (!state.is3d) { map.setMaxPitch(0); setPaint('buildings-3d', 'fill-extrusion-height', 0); setPaint('buildings-3d', 'fill-extrusion-color', buildingColor()); } };
+    const flatten = () => {
+      if (state.is3d) return;
+      map.setMaxPitch(0);
+      setPaint('buildings-3d', 'fill-extrusion-height', 0); setPaint('buildings-pick', 'fill-extrusion-height', 0);
+      setPaint('buildings-3d', 'fill-extrusion-color', buildingColor());
+    };
+    applyTextured();
     if (on) {
       map.setMaxPitch(85);
-      setPaint('buildings-3d', 'fill-extrusion-height', HEIGHT);
+      setPaint('buildings-3d', 'fill-extrusion-height', HEIGHT); setPaint('buildings-pick', 'fill-extrusion-height', HEIGHT);
       setPaint('buildings-3d', 'fill-extrusion-color', buildingColor());
       if (animate) map.easeTo({ pitch: 60, bearing: map.getBearing() || HOME.bearing, duration: 900 });
     } else if (animate) {
@@ -807,6 +838,7 @@
     if (state.selected !== null) map.setFeatureState({ source: 'buildings', id: state.selected }, { selected: true });
     if (state.mahalleHl !== null) map.setFeatureState({ source: 'mahalle', id: state.mahalleHl }, { hl: true });
     if (state.measure) updateMeasure();
+    if (tex) { tex.setDark(state.theme === 'dark'); tex.republish(); }
   }
 
   function goHome() {
@@ -861,6 +893,8 @@
     lbl.onchange = () => { state.labels = lbl.checked; store.set('labels', state.labels); applyBase(); };
     const ob = $('#o-buildings'); ob.checked = state.buildings;
     ob.onchange = () => { state.buildings = ob.checked; applyBuildingStyle(); if (!ob.checked) select(null); };
+    const ox = $('#o-textures'); ox.checked = state.textures;
+    ox.onchange = () => { state.textures = ox.checked; store.set('textures', state.textures); applyTextured(); };
     const om = $('#o-mahalle'); om.checked = state.mahalle;
     om.onchange = () => { state.mahalle = om.checked; store.set('mahalle', state.mahalle); applyMahalle(); };
     const ot = $('#o-terrain'); ot.checked = state.terrain;
@@ -915,14 +949,14 @@
         state.measure.cursor = [e.lngLat.lng, e.lngLat.lat]; updateMeasure();
       }
     });
-    map.on('mousemove', 'buildings-3d', e => {
+    map.on('mousemove', 'buildings-pick', e => {
       if (state.measure) return;
       const f = e.features && e.features[0];
       if (!f) return;
       setHover(f.id);
       map.getCanvas().style.cursor = 'pointer';
     });
-    map.on('mouseleave', 'buildings-3d', () => { setHover(null); map.getCanvas().style.cursor = ''; });
+    map.on('mouseleave', 'buildings-pick', () => { setHover(null); map.getCanvas().style.cursor = ''; });
     map.on('click', e => {
       if (state.measure) {
         const m = state.measure;
@@ -931,7 +965,7 @@
         updateMeasure();
         return;
       }
-      const fs = map.queryRenderedFeatures(e.point, { layers: ['buildings-3d'] });
+      const fs = map.queryRenderedFeatures(e.point, { layers: ['buildings-pick'] });
       select(fs[0] || null);
     });
     map.on('dblclick', e => {
@@ -974,6 +1008,9 @@
       canvasContextAttributes: { antialias: true },
     });
     window.__map = map;
+    if (meta && meta.grid && window.TexturedBuildings) {
+      tex = TexturedBuildings.create({ map, workerUrl: 'tex-worker.js', grid: meta.grid, imagery: SAT_TILES, onCells: ids => hideCells(ids) });
+    }
     map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: 'metric' }), 'bottom-right');
     map.on('error', e => { if (e && e.error) console.debug('map:', e.error.message || e.error); });
@@ -991,6 +1028,7 @@
       try {
         const url = await loadBuildings();
         state.buildingsUrl = url;
+        if (tex) tex.start(url);
         let finished = false;
         const done = () => { if (!finished) { finished = true; hideLoader(); } };
         map.on('sourcedata', function onData(e) {

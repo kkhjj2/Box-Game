@@ -23,6 +23,12 @@ It is a static site: plain HTML, CSS and JavaScript with a self-hosted copy of M
 - Search neighbourhoods, streets, places, named buildings or coordinates; Turkish characters are
   optional ("inonu cad" finds İnönü Caddesi).
 - Distance and area measuring, my location, full screen, Turkish/English interface.
+- Building textures: near the camera (zoom 15 and up, 3D, plain colours, terrain off) buildings get
+  a facade with a row of windows per floor, shop fronts on the ground floor of buildings with
+  businesses, lit windows in dark mode, and roofs cut from the satellite imagery. These facades are
+  generated, not photographs: Malatya has no photo-textured 3D city model that this map can use.
+  Drawn by a custom WebGL2 layer (`textured.js`); meshes are built in a worker (`tex-worker.js`),
+  one 400 m grid cell at a time.
 - Dark mode: follows the device's light/dark setting until you pick one with the moon/sun button;
   the street map switches to OpenFreeMap's dark style.
 - The view is kept in the address bar (`#zoom/lat/lon/bearing/pitch`), so links open the same view.
@@ -42,7 +48,8 @@ earthquakes. Switch to the satellite view to compare.
 
 ```
 index.html, style.css, app.js   the app
-vendor/                         MapLibre GL JS 5.24.1 (BSD-3-Clause)
+textured.js, tex-worker.js      textured buildings (WebGL2 layer + mesh worker)
+vendor/                         MapLibre GL JS 5.24.1 (BSD-3-Clause), earcut 2.2.4 (ISC)
 data/buildings.json             buildings (GeoJSON, ~20 MB, ~3 MB compressed)
 data/mahalle.json               neighbourhood boundaries
 data/search.json                search index

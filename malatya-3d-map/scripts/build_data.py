@@ -21,6 +21,10 @@ RELEASE = "2026-11-18.0"
 # City centre: Malatya's contiguous urban area (Battalgazi + Yeşilyurt centres)
 REG = (38.20, 38.28, 38.42, 38.445)  # west, south, east, north
 LAT0 = 38.36
+# 400 m grid used by the textured-building renderer to load the city in pieces
+CELL_M = 400
+GRID = {"x0": REG[0], "y0": REG[1], "dlon": round(CELL_M / (111320 * math.cos(math.radians(38.36))), 7),
+        "dlat": round(CELL_M / 110950, 7)}
 MX, MY = 111320 * math.cos(math.radians(LAT0)), 110950  # metres per degree
 
 
@@ -172,7 +176,9 @@ for i, (r, g) in enumerate(B):
     is_osm = src.get("dataset") == "OpenStreetMap"
     cls = r["class"]
     key = r["id"]
-    p = {"s": 0 if is_osm else 1, "a": int(round(areas_m2[i]))}
+    cx, cy = cent_ll[i].x, cent_ll[i].y
+    gx, gy = int((cx - GRID["x0"]) // GRID["dlon"]), int((cy - GRID["y0"]) // GRID["dlat"])
+    p = {"s": 0 if is_osm else 1, "a": int(round(areas_m2[i])), "g": gx * 1000 + gy}
     if r["height"]:
         h = float(r["height"])
         f = r["num_floors"] or max(1, round(h / 3))
@@ -296,7 +302,7 @@ dump("search.json", search)
 src = collections.Counter(f["properties"]["s"] for f in features)
 est = sum(1 for f in features if f["properties"].get("e"))
 dump("meta.json", {
-    "release": RELEASE, "bbox": REG, "buildings": len(features),
+    "release": RELEASE, "bbox": REG, "grid": GRID, "buildings": len(features),
     "buildings_bytes": os.path.getsize(os.path.join(OUT, "buildings.json")),
     "osm": src[0], "microsoft": src[1], "estimated_height": est,
     "mahalle": [n for n, _ in mahalle],
