@@ -23,6 +23,8 @@ It is a static site: plain HTML, CSS and JavaScript with a self-hosted copy of M
 - Search neighbourhoods, streets, places, named buildings or coordinates; Turkish characters are
   optional ("inonu cad" finds İnönü Caddesi).
 - Distance and area measuring, my location, full screen, Turkish/English interface.
+- Dark mode: follows the device's light/dark setting until you pick one with the moon/sun button;
+  the street map switches to OpenFreeMap's dark style.
 - The view is kept in the address bar (`#zoom/lat/lon/bearing/pitch`), so links open the same view.
 
 ## About building heights

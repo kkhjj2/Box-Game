@@ -3,15 +3,36 @@
   'use strict';
 
   // ------------------------------------------------------------------ config
-  const BASE_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+  const STYLES = { light: 'https://tiles.openfreemap.org/styles/liberty', dark: 'https://tiles.openfreemap.org/styles/dark' };
   const GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
   const SAT_TILES = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
   const DEM_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
-  const FALLBACK_TILES = ['a', 'b', 'c', 'd'].map(s => `https://${s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png`);
+  const FALLBACK_TILES = {
+    light: ['a', 'b', 'c', 'd'].map(s => `https://${s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png`),
+    dark: ['a', 'b', 'c', 'd'].map(s => `https://${s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png`),
+  };
   const HOME = { center: [38.3115, 38.3528], zoom: 15.4, pitch: 60, bearing: -20 };
   const BOUNDS = [[38.08, 38.20], [38.54, 38.52]];
   const FONT = ['Noto Sans Bold'];
-  const SEL = '#1c7ed6', HOVER = '#ffd43b';
+  // Map colours per theme. Height ramps run light-to-dark on a light map and dark-to-light on a dark one,
+  // so tall buildings always stand out from the ground.
+  const PALETTE = {
+    light: {
+      plain: '#e6dfd5', plain2d: '#d3c7b7', plainSat: '#f4f0ea', sel: '#1c7ed6', hover: '#ffd43b',
+      ramp: [3, '#fde9cf', 9, '#f9c27f', 15, '#f08a24', 22, '#c9531c', 32, '#8e2f19', 50, '#4f1a10'],
+      mLine: '#b4561a', mText: '#8a3d0c', mHalo: '#ffffff', hl: '#e8590c', measure: '#c9650c', measurePt: '#ffffff',
+      bg: '#efe9e1', hsShadow: '#5a4632', hsHi: '#fffaf0', light: 0.4, theme: '#f08a24',
+      sky: { 'sky-color': '#a9cbeb', 'horizon-color': '#f1e7da', 'fog-color': '#f1e7da', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.7 },
+    },
+    dark: {
+      plain: '#5b554d', plain2d: '#4a443d', plainSat: '#e9e3da', sel: '#4dabf7', hover: '#ffd43b',
+      ramp: [3, '#4a3420', 9, '#7a4a1e', 15, '#c0641c', 22, '#f08a24', 32, '#f9b25e', 50, '#ffe2b8'],
+      mLine: '#f4a259', mText: '#f8c99a', mHalo: '#1a1714', hl: '#ff922b', measure: '#f4a259', measurePt: '#221f1b',
+      bg: '#1d1b19', hsShadow: '#000000', hsHi: '#6b6157', light: 0.32, theme: '#221f1b',
+      sky: { 'sky-color': '#0f1722', 'horizon-color': '#2a2520', 'fog-color': '#1c1a17', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.7 },
+    },
+  };
+  const P = () => PALETTE[state.theme] || PALETTE.light;
   const HEIGHT = ['interpolate', ['linear'], ['zoom'], 12, 0, 13.6, ['get', 'h']];
 
   // ------------------------------------------------------------------ text
@@ -35,7 +56,7 @@
       noResults: 'No results', tm: 'Neighbourhood', ts: 'Street', tp: 'Place', tb: 'Building', tc: 'Coordinates',
       legendHeight: 'Building height', legendSource: 'Footprint source', outside: 'Your location is outside Malatya city centre.',
       locErr: 'Your location is not available.', storey: '{n}-storey building', approx: 'about', malatya: 'Malatya',
-      switchTo: 'Satellite', switchToMap: 'Map',
+      switchTo: 'Satellite', switchToMap: 'Map', themeDark: 'Dark mode', themeLight: 'Light mode',
     },
     tr: {
       subtitle: 'Şehir merkezi haritası', searchPh: 'Mahalle, cadde, sokak, yer ara…', searchPhShort: 'Malatya\'da ara', clear: 'Temizle', close: 'Kapat',
@@ -56,7 +77,7 @@
       noResults: 'Sonuç bulunamadı', tm: 'Mahalle', ts: 'Cadde / Sokak', tp: 'Yer', tb: 'Bina', tc: 'Koordinat',
       legendHeight: 'Bina yüksekliği', legendSource: 'Taban izi kaynağı', outside: 'Konumunuz Malatya şehir merkezinin dışında.',
       locErr: 'Konumunuza ulaşılamadı.', storey: '{n} katlı bina', approx: 'yaklaşık', malatya: 'Malatya',
-      switchTo: 'Uydu', switchToMap: 'Harita',
+      switchTo: 'Uydu', switchToMap: 'Harita', themeDark: 'Karanlık mod', themeLight: 'Aydınlık mod',
     },
   };
   const CLASSES = {
@@ -164,6 +185,9 @@
   // ------------------------------------------------------------------ state
   const state = {
     lang: store.get('lang', (navigator.language || '').toLowerCase().startsWith('tr') ? 'tr' : 'en'),
+    theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
+    buildingsUrl: null,
+    mahallePts: null,
     base: store.get('base', 'map'),
     labels: store.get('labels', true),
     buildings: true,
@@ -193,6 +217,7 @@
     $('#lang').setAttribute('aria-label', state.lang === 'tr' ? 'Switch to English' : 'Türkçeye geç');
     if (state.meta) $('#count').textContent = t('count', { n: fmt(state.meta.buildings) });
     updateBaseToggle();
+    updateThemeChrome();
     renderLegend();
     if (state.selectedFeature) renderInfo(state.selectedFeature);
     if (state.measure) updateMeasure();
@@ -200,22 +225,27 @@
   }
 
   // ------------------------------------------------------------------ style
-  async function loadBaseStyle() {
+  const styleCache = {};
+  async function loadBaseStyle(theme) {
     try {
-      const r = await fetch(BASE_STYLE);
-      if (!r.ok) throw new Error('style ' + r.status);
-      const s = await r.json();
-      s.layers = s.layers.filter(l => l['source-layer'] !== 'building');
-      delete s.projection; delete s.terrain;
-      return s;
+      if (!styleCache[theme]) {
+        const r = await fetch(STYLES[theme]);
+        if (!r.ok) throw new Error('style ' + r.status);
+        const s = await r.json();
+        s.layers = s.layers.filter(l => l['source-layer'] !== 'building');
+        delete s.projection; delete s.terrain; delete s.sky; delete s.light;
+        styleCache[theme] = s;
+      }
+      state.vector = true;
+      return JSON.parse(JSON.stringify(styleCache[theme]));
     } catch (e) {
       console.warn('Vector base map unavailable, using raster fallback', e);
       state.vector = false;
       return {
         version: 8, glyphs: GLYPHS,
-        sources: { carto: { type: 'raster', tiles: FALLBACK_TILES, tileSize: 256, maxzoom: 20, attribution: '© OpenStreetMap contributors © CARTO' } },
+        sources: { carto: { type: 'raster', tiles: FALLBACK_TILES[theme], tileSize: 256, maxzoom: 20, attribution: '© OpenStreetMap contributors © CARTO' } },
         layers: [
-          { id: 'background', type: 'background', paint: { 'background-color': '#efe9e1' } },
+          { id: 'background', type: 'background', paint: { 'background-color': PALETTE[theme].bg } },
           { id: 'carto', type: 'raster', source: 'carto' },
         ],
       };
@@ -252,6 +282,10 @@
   function setVis(id, on) {
     if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
   }
+  function setSrc(id, data) {
+    const src = map.getSource(id);
+    if (src) src.setData(data);
+  }
   function setPaint(id, p, v) {
     try { map.setPaintProperty(id, p, v); } catch (e) { /* layer without this property */ }
   }
@@ -260,16 +294,17 @@
   function buildingColor() {
     const sat = state.base === 'satellite';
     let base;
+    const pal = P();
     if (state.color === 'height') {
-      base = ['interpolate', ['linear'], ['get', 'h'], 3, '#fde9cf', 9, '#f9c27f', 15, '#f08a24', 22, '#c9531c', 32, '#8e2f19', 50, '#4f1a10'];
+      base = ['interpolate', ['linear'], ['get', 'h'], ...pal.ramp];
     } else if (state.color === 'source') {
       base = ['match', ['get', 's'], 0, '#7fa7d6', '#f4a259'];
     } else {
-      base = sat ? '#f4f0ea' : state.is3d ? '#e6dfd5' : '#d3c7b7';
+      base = sat ? pal.plainSat : state.is3d ? pal.plain : pal.plain2d;
     }
     return ['case',
-      ['boolean', ['feature-state', 'selected'], false], SEL,
-      ['boolean', ['feature-state', 'hover'], false], HOVER,
+      ['boolean', ['feature-state', 'selected'], false], pal.sel,
+      ['boolean', ['feature-state', 'hover'], false], pal.hover,
       base];
   }
 
@@ -281,12 +316,18 @@
     renderLegend();
   }
 
+  function rampCss() {
+    const r = P().ramp, lo = r[0], hi = r[r.length - 2];
+    const stops = [];
+    for (let i = 0; i < r.length; i += 2) stops.push(`${r[i + 1]} ${Math.round((r[i] - lo) / (hi - lo) * 100)}%`);
+    return stops.join(',');
+  }
   function renderLegend() {
     const el = $('#legend');
     if (!state.buildings || state.color === 'plain') { el.hidden = true; return; }
     if (state.color === 'height') {
       el.innerHTML = `<b>${esc(t('legendHeight'))}</b>
-        <div class="ramp" style="background:linear-gradient(90deg,#fde9cf,#f9c27f 15%,#f08a24 32%,#c9531c 51%,#8e2f19 75%,#4f1a10)"></div>
+        <div class="ramp" style="background:linear-gradient(90deg,${rampCss()})"></div>
         <div class="ticks"><span>3 m</span><span>15 m</span><span>30 m</span><span>50 m+</span></div>`;
     } else {
       el.innerHTML = `<b>${esc(t('legendSource'))}</b>
@@ -316,9 +357,10 @@
       }
     }
     setVis('hillshade', state.terrain && !sat);
-    setPaint('mahalle-line', 'line-color', sat ? '#ffd8a8' : '#b4561a');
-    setPaint('mahalle-label', 'text-color', sat ? '#ffffff' : '#8a3d0c');
-    setPaint('mahalle-label', 'text-halo-color', sat ? 'rgba(20,16,12,0.85)' : '#ffffff');
+    const pal = P();
+    setPaint('mahalle-line', 'line-color', sat ? '#ffd8a8' : pal.mLine);
+    setPaint('mahalle-label', 'text-color', sat ? '#ffffff' : pal.mText);
+    setPaint('mahalle-label', 'text-halo-color', sat ? 'rgba(20,16,12,0.85)' : pal.mHalo);
     applyBuildingStyle();
     $$('.basecard').forEach(b => b.classList.toggle('on', b.dataset.base === state.base));
     $('#row-labels').classList.toggle('disabled', !sat || !state.vector);
@@ -329,10 +371,10 @@
     const sat = state.base === 'satellite';
     const el = $('#basetoggle');
     el.querySelector('.bt-label').textContent = sat ? t('switchToMap') : t('switchTo');
-    el.querySelector('.thumb').style.backgroundImage = `url("${sat ? THUMB_MAP : THUMB_SAT}")`;
+    el.querySelector('.thumb').style.backgroundImage = `url("${sat ? thumbMap() : THUMB_SAT}")`;
   }
   const THUMB_SAT = tileUrl(SAT_TILES, HOME.center[0], HOME.center[1], 15);
-  const THUMB_MAP = tileUrl(FALLBACK_TILES[0], HOME.center[0], HOME.center[1], 15);
+  const thumbMap = () => tileUrl(FALLBACK_TILES[state.theme][0], HOME.center[0], HOME.center[1], 15);
 
   function setBase(b) {
     state.base = b; store.set('base', b); applyBase();
@@ -344,7 +386,7 @@
     map.addSource('dem', { type: 'raster-dem', tiles: [DEM_TILES], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: 'Terrain: Mapzen / AWS Open Data' });
     map.addSource('dem-hs', { type: 'raster-dem', tiles: [DEM_TILES], encoding: 'terrarium', tileSize: 256, maxzoom: 14 });
     map.addLayer({ id: 'hillshade', type: 'hillshade', source: 'dem-hs', layout: { visibility: 'none' },
-      paint: { 'hillshade-exaggeration': 0.35, 'hillshade-shadow-color': '#5a4632', 'hillshade-highlight-color': '#fffaf0' } }, firstNonBackground());
+      paint: { 'hillshade-exaggeration': 0.35, 'hillshade-shadow-color': P().hsShadow, 'hillshade-highlight-color': P().hsHi } }, firstNonBackground());
 
     map.addSource('buildings', {
       type: 'geojson', data: { type: 'FeatureCollection', features: [] }, maxzoom: 16, tolerance: 0.3,
@@ -366,7 +408,7 @@
     map.addLayer({ id: 'mahalle-line', type: 'line', source: 'mahalle', layout: { visibility: 'none', 'line-join': 'round' },
       paint: { 'line-color': '#b4561a', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1, 16, 2.6], 'line-dasharray': [3, 2], 'line-opacity': 0.9 } }, before);
     map.addLayer({ id: 'mahalle-hl', type: 'line', source: 'mahalle', layout: { 'line-join': 'round' },
-      paint: { 'line-color': '#e8590c', 'line-width': 4, 'line-opacity': ['case', ['boolean', ['feature-state', 'hl'], false], 1, 0] } }, before);
+      paint: { 'line-color': P().hl, 'line-width': 4, 'line-opacity': ['case', ['boolean', ['feature-state', 'hl'], false], 1, 0] } }, before);
     map.addLayer({ id: 'mahalle-label', type: 'symbol', source: 'mahalle-pts', minzoom: 12.5, layout: {
       visibility: 'none', 'text-field': ['get', 'name'], 'text-font': FONT, 'text-size': ['interpolate', ['linear'], ['zoom'], 13, 11, 17, 14],
       'text-max-width': 8, 'text-letter-spacing': 0.03, 'text-padding': 6 },
@@ -375,9 +417,9 @@
     map.addSource('measure', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({ id: 'measure-fill', type: 'fill', source: 'measure', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': '#f08a24', 'fill-opacity': 0.18 } });
     map.addLayer({ id: 'measure-line', type: 'line', source: 'measure', filter: ['==', ['geometry-type'], 'LineString'],
-      layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#c9650c', 'line-width': 3, 'line-dasharray': [2, 1.2] } });
+      layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': P().measure, 'line-width': 3, 'line-dasharray': [2, 1.2] } });
     map.addLayer({ id: 'measure-pts', type: 'circle', source: 'measure', filter: ['==', ['geometry-type'], 'Point'],
-      paint: { 'circle-radius': 5, 'circle-color': '#fff', 'circle-stroke-color': '#c9650c', 'circle-stroke-width': 2.5 } });
+      paint: { 'circle-radius': 5, 'circle-color': P().measurePt, 'circle-stroke-color': P().measure, 'circle-stroke-width': 2.5 } });
   }
   function firstNonBackground() {
     const l = map.getStyle().layers.find(x => x.type !== 'background' && x.id !== 'satellite');
@@ -524,7 +566,8 @@
     const pts = state.search.filter(e => e.t === 'm').map(e => ({
       type: 'Feature', properties: { name: e.name.replace(/\s+Mahallesi$/, '') }, geometry: { type: 'Point', coordinates: [e.lon, e.lat] },
     }));
-    map.getSource('mahalle-pts').setData({ type: 'FeatureCollection', features: pts });
+    state.mahallePts = { type: 'FeatureCollection', features: pts };
+    setSrc('mahalle-pts', state.mahallePts);
   }
 
   const BOOST = { m: 60, s: 40, b: 30, p: 0 };
@@ -674,7 +717,7 @@
     $('#t-measure').classList.remove('active');
     map.getCanvas().classList.remove('measuring');
     map.doubleClickZoom.enable();
-    map.getSource('measure').setData({ type: 'FeatureCollection', features: [] });
+    setSrc('measure', { type: 'FeatureCollection', features: [] });
   }
   function updateMeasure() {
     const m = state.measure;
@@ -694,7 +737,7 @@
       out = fmtLen(d);
     }
     $('#m-out').textContent = out;
-    map.getSource('measure').setData({ type: 'FeatureCollection', features: feats });
+    setSrc('measure', { type: 'FeatureCollection', features: feats });
   }
 
   // ------------------------------------------------------------------ panels
@@ -719,6 +762,53 @@
     } else flatten();
   }
 
+  // ------------------------------------------------------------------ theme
+  function updateThemeChrome() {
+    const dark = state.theme === 'dark';
+    const b = $('#t-theme');
+    b.title = t(dark ? 'themeLight' : 'themeDark');
+    b.setAttribute('aria-label', b.title);
+    b.setAttribute('aria-pressed', String(dark));
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = P().theme;
+    $('.thumb-map').style.backgroundImage = `url("${thumbMap()}")`;
+    updateBaseToggle();
+  }
+
+  let themeSeq = 0;
+  async function setTheme(theme, remember = true) {
+    if (remember) store.set('theme', theme);
+    if (theme === state.theme) return;
+    state.theme = theme;
+    document.documentElement.dataset.theme = theme;
+    updateThemeChrome();
+    renderLegend();
+    if (!map) return;
+    const seq = ++themeSeq;
+    const style = await loadBaseStyle(theme);
+    if (seq !== themeSeq) return; // switched again while the style was loading
+    map.once('style.load', setupStyle);
+    map.setStyle(prepareStyle(style), { diff: false });
+  }
+
+  // Everything this app adds on top of a base style. Runs on first load and after every theme switch,
+  // because a new base style replaces all sources and layers.
+  function setupStyle() {
+    if (map.getSource('buildings')) return; // already set up for this style
+    state.hover = null;
+    captureBaseLayers();
+    addOwnLayers();
+    try { map.setSky(P().sky); } catch (e) { /* older style spec */ }
+    try { map.setLight({ anchor: 'viewport', intensity: P().light, color: '#ffffff', position: [1.3, 200, 35] }); } catch (e) { /* ignore */ }
+    if (state.buildingsUrl) setSrc('buildings', state.buildingsUrl);
+    if (state.mahallePts) setSrc('mahalle-pts', state.mahallePts);
+    applyBase(); applyMahalle(); applyTerrain();
+    set3d(state.is3d, false);
+    if (state.selected !== null) map.setFeatureState({ source: 'buildings', id: state.selected }, { selected: true });
+    if (state.mahalleHl !== null) map.setFeatureState({ source: 'mahalle', id: state.mahalleHl }, { hl: true });
+    if (state.measure) updateMeasure();
+  }
+
   function goHome() {
     map.flyTo({ center: HOME.center, zoom: HOME.zoom, pitch: state.is3d ? HOME.pitch : 0, bearing: state.is3d ? HOME.bearing : 0, duration: 1600 });
   }
@@ -726,6 +816,12 @@
   // ------------------------------------------------------------------ wiring
   function bindUI() {
     $('#lang').onclick = () => { state.lang = state.lang === 'tr' ? 'en' : 'tr'; store.set('lang', state.lang); applyLang(); };
+    $('#t-theme').onclick = () => setTheme(state.theme === 'dark' ? 'light' : 'dark');
+    try {
+      matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
+        if (store.get('theme', null) === null) setTheme(e.matches ? 'dark' : 'light', false);
+      });
+    } catch (e) { /* old browsers */ }
     $('#t-zin').onclick = () => map.zoomIn();
     $('#t-zout').onclick = () => map.zoomOut();
     $('#t-north').onclick = () => map.easeTo({ bearing: 0, duration: 600 });
@@ -761,7 +857,6 @@
     $$('.basecard').forEach(b => { b.onclick = () => setBase(b.dataset.base); });
     $('#basetoggle').onclick = () => setBase(state.base === 'satellite' ? 'map' : 'satellite');
     $('.thumb-sat').style.backgroundImage = `url("${THUMB_SAT}")`;
-    $('.thumb-map').style.backgroundImage = `url("${THUMB_MAP}")`;
     const lbl = $('#o-labels'); lbl.checked = state.labels;
     lbl.onchange = () => { state.labels = lbl.checked; store.set('labels', state.labels); applyBase(); };
     const ob = $('#o-buildings'); ob.checked = state.buildings;
@@ -860,10 +955,12 @@
   // ------------------------------------------------------------------ start
   async function start() {
     applyLang();
-    const [meta, style] = await Promise.all([
+    const theme0 = state.theme;
+    let [meta, style] = await Promise.all([
       fetch('data/meta.json').then(r => (r.ok ? r.json() : null)).catch(() => null),
-      loadBaseStyle(),
+      loadBaseStyle(theme0),
     ]);
+    if (state.theme !== theme0) style = await loadBaseStyle(state.theme); // theme switched while loading
     state.meta = meta;
     if (meta) $('#count').textContent = t('count', { n: fmt(meta.buildings) });
 
@@ -883,14 +980,9 @@
 
     bindUI();
 
-    map.on('load', async () => {
-      captureBaseLayers();
-      addOwnLayers();
-      try { map.setSky({ 'sky-color': '#a9cbeb', 'horizon-color': '#f1e7da', 'fog-color': '#f1e7da', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.7 }); } catch (e) { /* older style spec */ }
-      try { map.setLight({ anchor: 'viewport', intensity: 0.4, color: '#ffffff', position: [1.3, 200, 35] }); } catch (e) { /* ignore */ }
-      applyBase(); applyMahalle();
-      if (state.terrain) applyTerrain();
-      set3d(map.getPitch() > 5, false);
+    map.once('load', async () => {
+      state.is3d = map.getPitch() > 5;
+      setupStyle();
       $('#needle').style.transform = `rotate(${-map.getBearing()}deg)`;
       bindMap();
 
@@ -898,7 +990,7 @@
 
       try {
         const url = await loadBuildings();
-        const src = map.getSource('buildings');
+        state.buildingsUrl = url;
         let finished = false;
         const done = () => { if (!finished) { finished = true; hideLoader(); } };
         map.on('sourcedata', function onData(e) {
@@ -907,7 +999,7 @@
           }
         });
         setTimeout(done, 15000);
-        src.setData(url);
+        setSrc('buildings', url);
       } catch (e) {
         console.error(e);
         $('#ltext').textContent = t('loadFail');
