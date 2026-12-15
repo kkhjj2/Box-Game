@@ -299,11 +299,17 @@ dump("buildings.json", {"type": "FeatureCollection", "features": features})
 dump("mahalle.json", {"type": "FeatureCollection", "features": [
     {"type": "Feature", "id": i, "properties": {"name": n}, "geometry": rnd(g, 5)} for i, (n, g) in enumerate(mahalle)]})
 dump("search.json", search)
+import hashlib
+def short_hash(name):
+    with open(os.path.join(OUT, name), "rb") as fh:
+        return hashlib.sha1(fh.read()).hexdigest()[:10]
 src = collections.Counter(f["properties"]["s"] for f in features)
 est = sum(1 for f in features if f["properties"].get("e"))
 dump("meta.json", {
     "release": RELEASE, "bbox": REG, "grid": GRID, "buildings": len(features),
     "buildings_bytes": os.path.getsize(os.path.join(OUT, "buildings.json")),
+    # content versions: the app asks for data/<name>.json?v=<hash>, so a new deploy never meets a stale copy
+    "files": {n: short_hash(n + ".json") for n in ("buildings", "mahalle", "search")},
     "osm": src[0], "microsoft": src[1], "estimated_height": est,
     "mahalle": [n for n, _ in mahalle],
 })

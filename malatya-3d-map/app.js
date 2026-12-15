@@ -57,7 +57,8 @@
       legendHeight: 'Building height', legendSource: 'Footprint source', outside: 'Your location is outside Malatya city centre.',
       locErr: 'Your location is not available.', storey: '{n}-storey building', approx: 'about', malatya: 'Malatya',
       switchTo: 'Satellite', switchToMap: 'Map', themeDark: 'Dark mode', themeLight: 'Light mode',
-      textures: 'Building textures (windows and roofs)', texturesOff: 'Textures show in 3D with plain colours and terrain off',
+      textures: 'Building textures (windows and roofs)', texturesOff: 'Shown in 3D, with plain colours and terrain off.',
+      texturesZoom: 'Shown when zoomed in close.', texturesNoGl: 'Your browser does not support WebGL2, which textures need.',
     },
     tr: {
       subtitle: 'Şehir merkezi haritası', searchPh: 'Mahalle, cadde, sokak, yer ara…', searchPhShort: 'Malatya\'da ara', clear: 'Temizle', close: 'Kapat',
@@ -79,7 +80,8 @@
       legendHeight: 'Bina yüksekliği', legendSource: 'Taban izi kaynağı', outside: 'Konumunuz Malatya şehir merkezinin dışında.',
       locErr: 'Konumunuza ulaşılamadı.', storey: '{n} katlı bina', approx: 'yaklaşık', malatya: 'Malatya',
       switchTo: 'Uydu', switchToMap: 'Harita', themeDark: 'Karanlık mod', themeLight: 'Aydınlık mod',
-      textures: 'Bina dokuları (pencere ve çatı)', texturesOff: 'Dokular 3B modda, düz renkte ve arazi kapalıyken görünür',
+      textures: 'Bina dokuları (pencere ve çatı)', texturesOff: '3B modda, düz renkte ve arazi kapalıyken görünür.',
+      texturesZoom: 'Yakınlaştırınca görünür.', texturesNoGl: 'Tarayıcınız dokular için gereken WebGL2\'yi desteklemiyor.',
     },
   };
   const CLASSES = {
@@ -183,6 +185,11 @@
   const fmtLen = m => (m < 1000 ? `${fmt(m)} m` : `${fmt(m / 1000, m < 10000 ? 2 : 1)} km`);
   const fmtArea = a => (a < 10000 ? `${fmt(a)} m²` : a < 1e6 ? `${fmt(a / 10000, 2)} ha` : `${fmt(a / 1e6, 2)} km²`);
   const fmtLL = ([lon, lat]) => `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+  // data files are requested with their content hash, so browsers never mix a new app with old data
+  const dataUrl = name => {
+    const v = state.meta && state.meta.files && state.meta.files[name];
+    return `data/${name}.json` + (v ? `?v=${v}` : '');
+  };
 
   // ------------------------------------------------------------------ state
   const state = {
@@ -325,8 +332,9 @@
   function applyTextured() {
     const can = state.buildings && state.is3d && !state.terrain && state.color === 'plain';
     const row = $('#row-textures');
+    const why = !tex ? '' : !tex.supported ? t('texturesNoGl') : !can ? t('texturesOff') : t('texturesZoom');
     row.classList.toggle('disabled', !can || !tex || !tex.supported);
-    row.title = can ? '' : t('texturesOff');
+    $('#tex-why').textContent = why;
     if (tex) tex.setActive(can && state.textures);
   }
   function hideCells(ids) {
@@ -425,7 +433,7 @@
       paint: { 'fill-extrusion-height': HEIGHT, 'fill-extrusion-opacity': 0 } }, before);
     if (tex) map.addLayer(tex.layer, before);
 
-    map.addSource('mahalle', { type: 'geojson', data: 'data/mahalle.json' });
+    map.addSource('mahalle', { type: 'geojson', data: dataUrl('mahalle') });
     map.addSource('mahalle-pts', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({ id: 'mahalle-line', type: 'line', source: 'mahalle', layout: { visibility: 'none', 'line-join': 'round' },
       paint: { 'line-color': '#b4561a', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1, 16, 2.6], 'line-dasharray': [3, 2], 'line-opacity': 0.9 } }, before);
@@ -464,7 +472,7 @@
   // ------------------------------------------------------------------ buildings data
   async function loadBuildings() {
     const total = (state.meta && state.meta.buildings_bytes) || 0;
-    const res = await fetch('data/buildings.json');
+    const res = await fetch(dataUrl('buildings'));
     if (!res.ok) throw new Error('buildings ' + res.status);
     let blob;
     if (res.body && res.body.getReader) {
@@ -991,7 +999,7 @@
     applyLang();
     const theme0 = state.theme;
     let [meta, style] = await Promise.all([
-      fetch('data/meta.json').then(r => (r.ok ? r.json() : null)).catch(() => null),
+      fetch('data/meta.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null),
       loadBaseStyle(theme0),
     ]);
     if (state.theme !== theme0) style = await loadBaseStyle(state.theme); // theme switched while loading
@@ -1023,7 +1031,7 @@
       $('#needle').style.transform = `rotate(${-map.getBearing()}deg)`;
       bindMap();
 
-      fetch('data/search.json').then(r => r.json()).then(buildIndex).catch(e => console.warn('search index', e));
+      fetch(dataUrl('search')).then(r => r.json()).then(buildIndex).catch(e => console.warn('search index', e));
 
       try {
         const url = await loadBuildings();

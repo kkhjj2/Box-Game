@@ -116,6 +116,7 @@ svg { display: block; }
 .row { display: flex; align-items: center; gap: 10px; min-height: 40px; cursor: pointer; font-size: 14px; }
 .row input { width: 18px; height: 18px; accent-color: var(--apricot); flex: none; margin: 0; }
 .row.disabled { opacity: .45; pointer-events: none; }
+.fine.sub { margin: -6px 0 4px 28px; }
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--panel2); border-radius: 10px; padding: 3px; gap: 3px; }
 .seg button { border: 0; background: none; border-radius: 8px; min-height: 36px; font-size: 13px; font-weight: 600; color: var(--ink2); padding: 0 6px; }
 .seg button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
