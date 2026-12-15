@@ -5,6 +5,7 @@
  * buildings with businesses, lit windows at night) and roofs cut out of satellite imagery.
  * Meshes are built in tex-worker.js, one 400 m grid cell at a time. The app hides the
  * plain extrusions for the cells drawn here (onCells callback) and keeps them elsewhere.
+ * With 3D terrain on, each building is lifted to the ground height under it.
  */
 (function () {
   'use strict';
@@ -12,11 +13,11 @@
   const VS = `#version 300 es
   precision highp float;
   uniform mat4 u_matrix;
-  in vec3 a_pos; in vec2 a_uv; in vec2 a_n; in vec4 a_info;
+  in vec3 a_pos; in vec2 a_uv; in vec2 a_n; in vec4 a_info; in float a_ground;
   out vec2 v_uv; out vec2 v_n; out vec4 v_info; out float v_h;
   void main() {
     v_uv = a_uv; v_n = a_n; v_info = a_info; v_h = a_pos.z;
-    gl_Position = u_matrix * vec4(a_pos, 1.0);
+    gl_Position = u_matrix * vec4(a_pos.xy, a_pos.z + a_ground, 1.0);
   }`;
 
   const FS = `#version 300 es
@@ -99,6 +100,9 @@
     let wanted = [], active = false, gl = null, prog = null, loc = null;
     let sel = -1, hover = -1, dark = 0;
     let lastShown = '';
+    let terrainOn = false;
+    // a cell can be drawn once its mesh is in, and (with terrain) once its buildings know their ground height
+    const drawable = c => c && (!terrainOn || c.zbo);
     const pending = new Set();
     const isMobile = () => Math.min(innerWidth, innerHeight) < 700;
 
@@ -116,7 +120,7 @@
       gl.linkProgram(prog);
       if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
       loc = {};
-      for (const n of ['a_pos', 'a_uv', 'a_n', 'a_info']) loc[n] = gl.getAttribLocation(prog, n);
+      for (const n of ['a_pos', 'a_uv', 'a_n', 'a_info', 'a_ground']) loc[n] = gl.getAttribLocation(prog, n);
       for (const n of ['u_matrix', 'u_roof', 'u_hasRoof', 'u_sel', 'u_hover', 'u_dark']) loc[n] = gl.getUniformLocation(prog, n);
     }
 
@@ -160,7 +164,7 @@
 
     // tell the app which cells are drawn here, so it can hide their plain extrusions
     function publish() {
-      const shown = wanted.filter(g => cells.has(g)).sort((a, b) => a - b);
+      const shown = wanted.filter(g => drawable(cells.get(g))).sort((a, b) => a - b);
       const key = shown.join(',');
       if (key !== lastShown) { lastShown = key; onCells(shown); }
     }
@@ -172,6 +176,7 @@
       while (cells.size > maxKept && all.length) {
         const c = all.shift();
         if (gl && c.vbo) gl.deleteBuffer(c.vbo);
+        if (gl && c.zbo) gl.deleteBuffer(c.zbo);
         if (gl && c.roof) gl.deleteTexture(c.roof);
         cells.delete(c.g);
       }
@@ -237,7 +242,8 @@
       if (m.type === 'error') { console.warn('textured buildings:', m.message); pending.delete(m.g); return; }
       if (m.type === 'mesh') {
         pending.delete(m.g);
-        const c = { g: m.g, count: m.count, origin: m.origin, scale: m.scale, tex: m.tex, vbo: null, roof: null, roofState: null, used: performance.now(), buf: m.buf };
+        const c = { g: m.g, count: m.count, origin: m.origin, scale: m.scale, tex: m.tex, vbo: null, roof: null, roofState: null, used: performance.now(), buf: m.buf, bl: m.bl, zbo: null, zOk: false };
+        if (terrainOn) groundCell(c);
         cells.set(m.g, c);
         if (wanted.includes(m.g)) {
           const i = wanted.indexOf(m.g);
@@ -248,6 +254,46 @@
       }
     }
     let publishTimer;
+
+    // Ground height under each building, read straight from the map's loaded elevation tiles.
+    // MapLibre answers 0 where no elevation tile is loaded yet; nothing in Malatya is at sea level,
+    // so anything under 1 m means "not loaded yet".
+    function elevation(lng, lat) {
+      const t = map.terrain;
+      if (!t || !t.getElevationForLngLatZoom) return map.queryTerrainElevation([lng, lat]);
+      return t.getElevationForLngLatZoom(new maplibregl.LngLat(lng, lat), 14);
+    }
+    function groundCell(c) {
+      if (!gl || !terrainOn || !c.count) return false;
+      const z = new Float32Array(c.count);
+      let missing = false;
+      for (let i = 0; i < c.bl.length; i += 4) {
+        let e = elevation(c.bl[i], c.bl[i + 1]);
+        if (e == null || e < 1) { missing = true; e = 0; }
+        z.fill(e, c.bl[i + 2], c.bl[i + 2] + c.bl[i + 3]);
+      }
+      // wait until every building has a height: drawing at 0 m would put it under the terrain.
+      // Until then the cell keeps its plain extrusions (it is not published), and the next idle retries.
+      if (missing) return false;
+      if (!c.zbo) c.zbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, c.zbo);
+      gl.bufferData(gl.ARRAY_BUFFER, z, gl.STATIC_DRAW);
+      c.zOk = true;
+      return true;
+    }
+    // force: redo cells that already have heights too (sharper elevation tiles have arrived)
+    function groundAll(force) {
+      if (!terrainOn) return;
+      let changed = false;
+      for (const g of wanted) { const c = cells.get(g); if (c && (force === true || !c.zOk) && groundCell(c)) changed = true; }
+      if (changed) { publish(); map.triggerRepaint(); }
+    }
+    map.on('idle', groundAll);
+    let demTimer;
+    map.on('sourcedata', e => {
+      if (!terrainOn || !e.tile || !map.getTerrain() || e.sourceId !== map.getTerrain().source) return;
+      clearTimeout(demTimer); demTimer = setTimeout(() => groundAll(true), 300);
+    });
 
     const layer = {
       id: 'buildings-tex', type: 'custom', renderingMode: '3d',
@@ -284,11 +330,18 @@
           gl.enableVertexAttribArray(loc.a_uv); gl.vertexAttribPointer(loc.a_uv, 2, gl.FLOAT, false, st, 12);
           gl.enableVertexAttribArray(loc.a_n); gl.vertexAttribPointer(loc.a_n, 2, gl.FLOAT, false, st, 20);
           gl.enableVertexAttribArray(loc.a_info); gl.vertexAttribPointer(loc.a_info, 4, gl.FLOAT, false, st, 28);
+          if (terrainOn) {
+            if (!c.zbo) continue;
+            gl.bindBuffer(gl.ARRAY_BUFFER, c.zbo);
+            gl.enableVertexAttribArray(loc.a_ground); gl.vertexAttribPointer(loc.a_ground, 1, gl.FLOAT, false, 4, 0);
+          } else {
+            gl.disableVertexAttribArray(loc.a_ground); gl.vertexAttrib1f(loc.a_ground, 0);
+          }
           gl.bindTexture(gl.TEXTURE_2D, c.roof);
           gl.uniform1f(loc.u_hasRoof, c.roof ? 1 : 0);
           gl.drawArrays(gl.TRIANGLES, 0, c.count);
         }
-        for (const n of ['a_pos', 'a_uv', 'a_n', 'a_info']) gl.disableVertexAttribArray(loc[n]);
+        for (const n of ['a_pos', 'a_uv', 'a_n', 'a_info', 'a_ground']) gl.disableVertexAttribArray(loc[n]);
       },
     };
 
@@ -313,6 +366,14 @@
       },
       setHighlight(s, h) { sel = s == null ? -1 : s; hover = h == null ? -1 : h; map.triggerRepaint(); },
       setDark(d) { dark = d ? 1 : 0; map.triggerRepaint(); },
+      setTerrain(on) {
+        on = !!on;
+        if (on === terrainOn) return;
+        terrainOn = on;
+        for (const c of cells.values()) { if (c.zbo && gl) gl.deleteBuffer(c.zbo); c.zbo = null; c.zOk = false; }
+        lastShown = ''; publish();
+        groundAll(); map.triggerRepaint();
+      },
       republish() { lastShown = ''; publish(); },
       get shown() { return lastShown ? lastShown.split(',').map(Number) : []; },
       get supported() { return !!prog; },

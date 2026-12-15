@@ -3,7 +3,8 @@
  * Messages in:  {type:'init', url, grid}      parse buildings.json once, group by cell
  *               {type:'mesh', g}              build the mesh for cell g
  * Messages out: {type:'ready', cells}         list of non-empty cell ids
- *               {type:'mesh', g, buf, count, origin, scale, tex}
+ *               {type:'mesh', g, buf, count, origin, scale, tex, bl}
+ *   bl: per building [lng, lat, firstVertex, vertexCount], used to lift buildings onto 3D terrain
  *
  * Vertex layout (11 floats): x, y, z (metres from the cell origin, y pointing south),
  * u, v, nx, ny, code, id, floorHeight, floors.
@@ -85,7 +86,9 @@ function buildMesh(g) {
     out[k++] = nx; out[k++] = ny; out[k++] = code; out[k++] = id; out[k++] = fh; out[k++] = fl;
   };
 
-  for (const b of list) {
+  const bl = new Float64Array(list.length * 4);
+  list.forEach((b, bi) => {
+    const first = k / 11;
     const h = b.h, fh = Math.max(2.4, (h - 0.5) / b.f);
     const code = b.style + 16 * b.shops;
     // walls
@@ -126,9 +129,18 @@ function buildMesh(g) {
         push((X - ox) / scale, (Y - oy) / scale, h, (X - tx0 / n) / tw, (Y - ty0 / n) / th, 0, 0, code + 32, b.id, fh, b.f);
       }
     }
-  }
+    // a point on the building for the terrain lookup: the mean of its outer ring
+    const a = b.rings[0].a, m = a.length / 2 - 1;
+    let sx = 0, sy = 0;
+    for (let i = 0; i < m; i++) { sx += a[i * 2]; sy += a[i * 2 + 1]; }
+    sx /= m; sy /= m;
+    bl[bi * 4] = sx * 360 - 180;
+    bl[bi * 4 + 1] = (360 / Math.PI) * Math.atan(Math.exp((180 - sy * 360) * Math.PI / 180)) - 90;
+    bl[bi * 4 + 2] = first;
+    bl[bi * 4 + 3] = k / 11 - first;
+  });
   const buf = out.slice(0, k);
-  return { type: 'mesh', g, buf, count: k / 11, origin: [ox, oy], scale, tex };
+  return { type: 'mesh', g, buf, count: k / 11, origin: [ox, oy], scale, tex, bl };
 }
 
 self.onmessage = async e => {
@@ -140,7 +152,7 @@ self.onmessage = async e => {
       self.postMessage({ type: 'ready', cells: [...cells.keys()] });
     } else if (m.type === 'mesh') {
       const r = buildMesh(m.g);
-      self.postMessage(r, [r.buf.buffer]);
+      self.postMessage(r, [r.buf.buffer, r.bl.buffer]);
     }
   } catch (err) {
     self.postMessage({ type: 'error', message: String(err && err.message || err), g: m.g });

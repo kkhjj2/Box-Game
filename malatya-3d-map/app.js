@@ -7,10 +7,9 @@
   const GLYPHS = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
   const SAT_TILES = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
   const DEM_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
-  const FALLBACK_TILES = {
-    light: ['a', 'b', 'c', 'd'].map(s => `https://${s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png`),
-    dark: ['a', 'b', 'c', 'd'].map(s => `https://${s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png`),
-  };
+  // backup street map if OpenFreeMap is down: OpenStreetMap's own tiles, brightness inverted for dark mode
+  const FALLBACK_TILES = ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'];
+  const FALLBACK_DARK_PAINT = { 'raster-brightness-min': 0.9, 'raster-brightness-max': 0.08, 'raster-saturation': -0.55, 'raster-contrast': 0.1 };
   const HOME = { center: [38.3115, 38.3528], zoom: 15.4, pitch: 60, bearing: -20 };
   const BOUNDS = [[38.08, 38.20], [38.54, 38.52]];
   const FONT = ['Noto Sans Bold'];
@@ -57,7 +56,7 @@
       legendHeight: 'Building height', legendSource: 'Footprint source', outside: 'Your location is outside Malatya city centre.',
       locErr: 'Your location is not available.', storey: '{n}-storey building', approx: 'about', malatya: 'Malatya',
       switchTo: 'Satellite', switchToMap: 'Map', themeDark: 'Dark mode', themeLight: 'Light mode',
-      textures: 'Building textures (windows and roofs)', texturesOff: 'Shown in 3D, with plain colours and terrain off.',
+      textures: 'Building textures (windows and roofs)', texturesOff: 'Shown in 3D with plain building colours.',
       texturesZoom: 'Shown when zoomed in close.', texturesNoGl: 'Your browser does not support WebGL2, which textures need.',
     },
     tr: {
@@ -80,7 +79,7 @@
       legendHeight: 'Bina yüksekliği', legendSource: 'Taban izi kaynağı', outside: 'Konumunuz Malatya şehir merkezinin dışında.',
       locErr: 'Konumunuza ulaşılamadı.', storey: '{n} katlı bina', approx: 'yaklaşık', malatya: 'Malatya',
       switchTo: 'Uydu', switchToMap: 'Harita', themeDark: 'Karanlık mod', themeLight: 'Aydınlık mod',
-      textures: 'Bina dokuları (pencere ve çatı)', texturesOff: '3B modda, düz renkte ve arazi kapalıyken görünür.',
+      textures: 'Bina dokuları (pencere ve çatı)', texturesOff: '3B modda ve düz bina renginde görünür.',
       texturesZoom: 'Yakınlaştırınca görünür.', texturesNoGl: 'Tarayıcınız dokular için gereken WebGL2\'yi desteklemiyor.',
     },
   };
@@ -253,10 +252,10 @@
       state.vector = false;
       return {
         version: 8, glyphs: GLYPHS,
-        sources: { carto: { type: 'raster', tiles: FALLBACK_TILES[theme], tileSize: 256, maxzoom: 20, attribution: '© OpenStreetMap contributors © CARTO' } },
+        sources: { osm: { type: 'raster', tiles: FALLBACK_TILES, tileSize: 256, maxzoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>' } },
         layers: [
           { id: 'background', type: 'background', paint: { 'background-color': PALETTE[theme].bg } },
-          { id: 'carto', type: 'raster', source: 'carto' },
+          { id: 'osm', type: 'raster', source: 'osm', paint: theme === 'dark' ? FALLBACK_DARK_PAINT : {} },
         ],
       };
     }
@@ -330,12 +329,12 @@
 
   // Textured buildings replace the plain blocks near the camera in 3D with plain colours.
   function applyTextured() {
-    const can = state.buildings && state.is3d && !state.terrain && state.color === 'plain';
+    const can = state.buildings && state.is3d && state.color === 'plain';
     const row = $('#row-textures');
     const why = !tex ? '' : !tex.supported ? t('texturesNoGl') : !can ? t('texturesOff') : t('texturesZoom');
     row.classList.toggle('disabled', !can || !tex || !tex.supported);
     $('#tex-why').textContent = why;
-    if (tex) tex.setActive(can && state.textures);
+    if (tex) { tex.setTerrain(state.terrain); tex.setActive(can && state.textures); }
   }
   function hideCells(ids) {
     if (!map.getLayer('buildings-3d')) return;
@@ -400,7 +399,7 @@
     el.querySelector('.thumb').style.backgroundImage = `url("${sat ? thumbMap() : THUMB_SAT}")`;
   }
   const THUMB_SAT = tileUrl(SAT_TILES, HOME.center[0], HOME.center[1], 15);
-  const thumbMap = () => tileUrl(FALLBACK_TILES[state.theme][0], HOME.center[0], HOME.center[1], 15);
+  const thumbMap = () => `thumbs/map-${state.theme}.svg`;
 
   function setBase(b) {
     state.base = b; store.set('base', b); applyBase();

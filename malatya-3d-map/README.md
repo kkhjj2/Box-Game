@@ -23,10 +23,11 @@ It is a static site: plain HTML, CSS and JavaScript with a self-hosted copy of M
 - Search neighbourhoods, streets, places, named buildings or coordinates; Turkish characters are
   optional ("inonu cad" finds İnönü Caddesi).
 - Distance and area measuring, my location, full screen, Turkish/English interface.
-- Building textures: near the camera (zoom 15 and up, 3D, plain colours, terrain off) buildings get
+- Building textures: near the camera (zoom 15 and up, 3D, plain building colours) buildings get
   a facade with a row of windows per floor, shop fronts on the ground floor of buildings with
   businesses, lit windows in dark mode, and roofs cut from the satellite imagery. These facades are
   generated, not photographs: Malatya has no photo-textured 3D city model that this map can use.
+  With 3D terrain on, each building sits on the ground height under it.
   Drawn by a custom WebGL2 layer (`textured.js`); meshes are built in a worker (`tex-worker.js`),
   one 400 m grid cell at a time.
 - Dark mode: follows the device's light/dark setting until you pick one with the moon/sun button;
@@ -89,7 +90,7 @@ than the whole release.
 - Buildings, places, streets, land use and boundaries: [Overture Maps Foundation](https://overturemaps.org/),
   including data © OpenStreetMap contributors (ODbL) and Microsoft building footprints (ODbL).
 - Street map: [OpenFreeMap](https://openfreemap.org/), © OpenMapTiles, © OpenStreetMap contributors.
-  Backup street map: © CARTO.
+  Backup street map: OpenStreetMap's standard tiles.
 - Satellite imagery: Esri World Imagery (Esri, Maxar, Earthstar Geographics). Check Esri's terms
   before any commercial use.
 - Terrain: Mapzen terrain tiles on AWS Open Data.
